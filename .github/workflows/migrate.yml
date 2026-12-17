@@ -1,0 +1,53 @@
+# Applies database migrations, separately from application deploys.
+# Run it BEFORE deploying code that needs the new schema; keep migrations
+# backward compatible (expand -> deploy -> contract). See docs/database.md.
+#
+# Setup (per GitHub Environment): secret DATABASE_URL, a direct or session-pooler
+# Postgres connection string (not the transaction pooler on port 6543).
+name: Database migrations
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [staging, production]
+        default: staging
+      dry_run:
+        description: Only list pending migrations
+        type: boolean
+        default: true
+
+concurrency:
+  group: migrate-${{ github.event.inputs.environment }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    name: Migrate ${{ github.event.inputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ github.event.inputs.environment }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify migrations
+        run: pnpm db:verify
+      - name: Pending migrations
+        run: pnpm db:migrate --dry-run
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Apply
+        if: github.event.inputs.dry_run != 'true'
+        run: pnpm db:migrate --yes
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

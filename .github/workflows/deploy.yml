@@ -1,0 +1,76 @@
+# Deploys the Worker (API + static frontend). Database migrations are NOT run
+# here: they are applied separately with the "Database migrations" workflow,
+# before deploying code that depends on them (see docs/deployment.md).
+#
+# Setup (per GitHub Environment "staging" and "production"):
+#   secrets:   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
+#   variables: VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, APP_URL
+#   (Worker secrets such as SUPABASE_SECRET_KEY are stored in Cloudflare with
+#    `wrangler secret put`, not in GitHub.)
+name: Deploy
+
+on:
+  push:
+    branches: [main] # -> staging
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [staging, production]
+        default: staging
+
+concurrency:
+  group: deploy-${{ github.event.inputs.environment || 'staging' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to ${{ github.event.inputs.environment || 'staging' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: ${{ github.event.inputs.environment || 'staging' }}
+      url: ${{ vars.APP_URL }}
+    env:
+      TARGET: ${{ github.event.inputs.environment || 'staging' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Verify before shipping
+        run: |
+          pnpm lint
+          pnpm typecheck
+          pnpm test
+
+      - name: Build frontend
+        run: pnpm build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+
+      - name: Deploy Worker
+        run: pnpm --filter @saas/api exec wrangler deploy --env "$TARGET" --message "${{ github.sha }}"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Smoke test
+        if: vars.APP_URL != ''
+        run: |
+          for i in 1 2 3 4 5; do
+            if curl -fsS "${{ vars.APP_URL }}/api/v1/health/ready"; then exit 0; fi
+            sleep 5
+          done
+          echo "::error::Readiness check failed. Roll back with: wrangler rollback --env $TARGET"
+          exit 1

@@ -1,0 +1,36 @@
+{
+  "name": "@saas/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./client": "./src/client.ts"
+  },
+  "scripts": {
+    "dev": "wrangler dev --port 8787 --ip 127.0.0.1 --env-file ../../.env",
+    "typecheck": "tsc -p tsconfig.json",
+    "cf-typegen": "wrangler types --env-interface CloudflareBindings src/core/types/worker-configuration.d.ts",
+    "deploy:staging": "wrangler deploy --env staging",
+    "deploy:production": "wrangler deploy --env production",
+    "db:generate": "drizzle-kit generate",
+    "db:generate:custom": "drizzle-kit generate --custom"
+  },
+  "dependencies": {
+    "@hono/swagger-ui": "^0.6.3",
+    "@hono/zod-openapi": "^1.6.4",
+    "@saas/shared": "workspace:*",
+    "@supabase/supabase-js": "^2.120.1",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^5.0.3",
+    "jose": "^6.3.1",
+    "postgres": "^4.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261214.1",
+    "@electric-sql/pglite": "^0.6.3",
+    "@saas/config": "workspace:*",
+    "drizzle-kit": "^0.31.11",
+    "wrangler": "^4.173.1"
+  }
+}
